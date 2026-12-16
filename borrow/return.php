@@ -26,14 +26,24 @@ if ($record['return_date'] !== null) {
     redirect('borrow/index.php');
 }
 
-$today = db_today();
-$lateDays = (int)((strtotime($today) - strtotime($record['due_date'])) / 86400);
+$today    = db_today();
+$lateDays = calculate_late_days($record['due_date'], $today);
+$fine     = calculate_fine($lateDays);
 
 try {
     $pdo->beginTransaction();
 
-    $update = $pdo->prepare('UPDATE borrow_records SET return_date = CURDATE(), status = :status WHERE id = :id AND return_date IS NULL');
-    $update->execute([':status' => 'Returned', ':id' => $id]);
+    $update = $pdo->prepare('
+        UPDATE borrow_records
+        SET return_date = :return_date, status = :status, fine_amount = :fine
+        WHERE id = :id AND return_date IS NULL
+    ');
+    $update->execute([
+        ':return_date' => $today,
+        ':status'      => 'Returned',
+        ':fine'        => $fine,
+        ':id'          => $id,
+    ]);
 
     if ($update->rowCount() !== 1) {
         throw new RuntimeException('already_returned');
@@ -50,7 +60,7 @@ try {
 
     if ($lateDays > 0) {
         flash('warning', '"' . $record['title'] . '" was returned ' . $lateDays . ' day'
-            . ($lateDays === 1 ? '' : 's') . ' after the due date. The return has been recorded.');
+            . ($lateDays === 1 ? '' : 's') . ' late. Fine: RM ' . number_format($fine, 2) . '.');
     } else {
         flash('success', '"' . $record['title'] . '" was returned on time. One copy is now back on the shelf.');
     }

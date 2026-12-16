@@ -233,3 +233,33 @@ function field_error(array $errors, string $key): string
         ? '<p class="mt-1.5 flex items-center gap-1 text-xs font-medium text-red-600">' . icon('warn', 'h-3.5 w-3.5') . e($errors[$key]) . '</p>'
         : '';
 }
+
+// ---------------- Late return fines ----------------
+const FINE_PER_DAY = 0.50;
+
+function calculate_late_days(string $dueDate, string $returnDate): int
+{
+    $due      = (new DateTimeImmutable($dueDate))->setTime(0, 0);
+    $returned = (new DateTimeImmutable($returnDate))->setTime(0, 0);
+
+    return $returned > $due ? $due->diff($returned)->days : 0;
+}
+
+function calculate_fine(int $lateDays): float
+{
+    return round($lateDays * FINE_PER_DAY, 2);
+}
+
+function fine_label_html(array $record): string
+{
+    if (!empty($record['return_date']) && isset($record['fine_amount'])) {
+        $fine = (float)$record['fine_amount'];
+    } else {
+        $end  = !empty($record['return_date']) ? $record['return_date'] : db_today();
+        $fine = calculate_fine(calculate_late_days($record['due_date'], $end));
+    }
+
+    return $fine > 0
+        ? '<div class="mt-1 text-xs font-semibold text-red-600">Fine: RM ' . number_format($fine, 2) . '</div>'
+        : '';
+}

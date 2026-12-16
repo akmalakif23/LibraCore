@@ -196,13 +196,19 @@ include __DIR__ . '/../includes/header.php';
                             <td class="px-4 py-3.5">
                                 <?= status_badge_html($r['calc_status']) ?>
                                 <?php if ($r['overdue_days'] !== null): ?>
-                                    <p class="mt-0.5 text-[11px] font-semibold text-red-500"><?= (int)$r['overdue_days'] ?> day<?= (int)$r['overdue_days'] === 1 ? '' : 's' ?> late</p>
+                                    <td class="px-4 py-3.5">
+                                        <?= status_badge_html($r['calc_status']) ?>
+                                            <?php if ($r['overdue_days'] !== null): ?>
+                                                <p class="mt-0.5 text-[11px] font-semibold text-red-500"><?= (int)$r['overdue_days'] ?> day<?= (int)$r['overdue_days'] === 1 ? '' : 's' ?> late</p>
+                                            <?php endif; ?>
+                                        <?= fine_label_html($r) ?>
+                                    </td>
                                 <?php endif; ?>
                             </td>
                             <td class="px-4 py-3.5 text-right">
                                 <?php if ($r['return_date'] === null): ?>
                                     <form method="post" action="<?= url('borrow/return.php') ?>"
-                                          data-confirm="Confirm return of &quot;<?= e($r['book_title']) ?>&quot; from <?= e($r['student_name']) ?>?<?= $r['overdue_days'] !== null ? ' This book is OVERDUE by ' . (int)$r['overdue_days'] . ' day(s).' : '' ?>">
+                                          data-confirm="Confirm return of &quot;<?= e($r['book_title']) ?>&quot; from <?= e($r['student_name']) ?>?<?= $r['overdue_days'] !== null ? ' This book is OVERDUE by ' . (int)$r['overdue_days'] . ' day(s). Fine: RM ' . number_format(calculate_fine((int)$r['overdue_days']), 2) . '.' : '' ?>">
                                         <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
                                         <button type="submit"
                                                 class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
