@@ -49,6 +49,49 @@ $overdueBooks = $pdo->query("
     ORDER BY days_overdue DESC
 ")->fetchAll();
 
+// A fixed list of report filters keeps the SQL conditions server-controlled.
+$reportFilters = [
+    'all' => ['label' => 'All Reports', 'title' => 'Library Reports'],
+    'late_return' => ['label' => 'Late Return', 'title' => 'Late Return Records',
+        'where' => 'br.return_date IS NOT NULL AND DATE(br.return_date) > DATE(br.due_date)',
+        'description' => 'Books returned after their due date.'],
+    'returned' => ['label' => 'Returned', 'title' => 'Returned Records',
+        'where' => 'br.return_date IS NOT NULL',
+        'description' => 'All returned books, including late returns.'],
+    'currently_borrowed' => ['label' => 'Currently Borrowed', 'title' => 'Currently Borrowed Books',
+        'where' => 'br.return_date IS NULL',
+        'description' => 'All books still on loan, including overdue books.'],
+    'overdue' => ['label' => 'Overdue', 'title' => 'Overdue Books',
+        'where' => 'br.return_date IS NULL AND br.due_date < CURDATE()',
+        'description' => 'Books not yet returned after their due date.'],
+];
+
+$requestedFilter = $_GET['report'] ?? 'all';
+$reportFilter = is_string($requestedFilter) && isset($reportFilters[$requestedFilter])
+    ? $requestedFilter
+    : 'all';
+$filteredRecords = [];
+
+if ($reportFilter !== 'all') {
+    $where = $reportFilters[$reportFilter]['where'];
+    $filteredRecords = $pdo->query("
+        SELECT br.borrow_date, br.due_date, br.return_date,
+               s.student_id, s.name AS student_name,
+               b.title AS book_title, b.isbn,
+               CASE
+                   WHEN br.return_date IS NOT NULL AND DATE(br.return_date) > DATE(br.due_date) THEN 'Late Return'
+                   WHEN br.return_date IS NOT NULL THEN 'Returned'
+                   WHEN br.due_date < CURDATE() THEN 'Overdue'
+                   ELSE 'Currently Borrowed'
+               END AS report_status
+        FROM borrow_records br
+        JOIN students s ON s.id = br.student_id
+        JOIN books b ON b.id = br.book_id
+        WHERE $where
+        ORDER BY br.due_date ASC, br.id ASC
+    ")->fetchAll();
+}
+
 $maxBorrowedCount = 0;
 foreach ($mostBorrowed as $row) {
     $maxBorrowedCount = max($maxBorrowedCount, (int)$row['times_borrowed']);
@@ -62,12 +105,94 @@ include __DIR__ . '/../includes/header.php';
         <h2 class="text-xl font-extrabold text-blue-950 sm:text-2xl">Library Reports</h2>
         <p class="mt-1 text-sm text-slate-500">Statistics and insights as of <?= e(date('F j, Y')) ?>.</p>
     </div>
-    <button type="button" data-print
-            class="no-print inline-flex w-fit items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/30 transition hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
-        <?= icon('print', 'h-4 w-4') ?> Print Report
-    </button>
+    <div class="report-filter-actions no-print flex flex-wrap items-end gap-3">
+        <form method="get" class="flex items-end gap-2">
+            <div>
+                <label for="report-type" class="mb-1 block text-sm font-semibold text-blue-950">Report Type</label>
+                <select id="report-type" name="report" onchange="this.form.submit()"
+                        class="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200">
+                    <?php foreach ($reportFilters as $key => $filter): ?>
+                        <option value="<?= e($key) ?>" <?= $reportFilter === $key ? 'selected' : '' ?>>
+                            <?= e($filter['label']) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <noscript><button type="submit" class="rounded-lg bg-blue-100 px-3 py-2.5 text-sm font-semibold text-blue-800">Apply</button></noscript>
+        </form>
+        <button type="button" data-print
+                class="no-print inline-flex w-fit items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/30 transition hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
+            <?= icon('print', 'h-4 w-4') ?> Print Report
+        </button>
+    </div>
 </div>
 
+<?php if ($reportFilter !== 'all'): ?>
+    <style>
+        @media print {
+            .report-filter-actions { display: none !important; }
+            .filtered-report { overflow: visible !important; box-shadow: none !important; }
+            .filtered-report .overflow-x-auto { overflow: visible !important; }
+            .filtered-report table { width: 100% !important; min-width: 0 !important; }
+            .filtered-report th, .filtered-report td { padding: 6px !important; font-size: 10pt !important; }
+            .filtered-report thead { display: table-header-group; }
+            .filtered-report tr { break-inside: avoid; page-break-inside: avoid; }
+        }
+    </style>
+    <section class="filtered-report overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-sm">
+        <header class="border-b border-slate-100 px-5 py-4">
+            <h3 class="text-sm font-bold uppercase tracking-wide text-blue-950"><?= e($reportFilters[$reportFilter]['title']) ?></h3>
+            <p class="mt-1 text-xs text-slate-500"><?= e($reportFilters[$reportFilter]['description']) ?></p>
+            <p class="mt-2 text-sm font-semibold text-blue-800"><?= count($filteredRecords) ?> record<?= count($filteredRecords) === 1 ? '' : 's' ?> found</p>
+        </header>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead>
+                    <tr class="border-b border-slate-100 bg-slate-50/70 text-xs uppercase tracking-wide text-slate-500">
+                        <th scope="col" class="px-4 py-3 font-semibold">Student</th>
+                        <th scope="col" class="px-4 py-3 font-semibold">Book</th>
+                        <th scope="col" class="px-4 py-3 font-semibold">Borrow Date</th>
+                        <th scope="col" class="px-4 py-3 font-semibold">Due Date</th>
+                        <th scope="col" class="px-4 py-3 font-semibold">Return Date</th>
+                        <th scope="col" class="px-4 py-3 font-semibold">Status</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    <?php if (!$filteredRecords): ?>
+                        <tr><td colspan="6" class="px-5 py-12 text-center text-sm text-slate-400">No records found for this report type.</td></tr>
+                    <?php else: ?>
+                        <?php foreach ($filteredRecords as $record):
+                            $statusTones = [
+                                'Returned' => 'bg-emerald-50 text-emerald-700',
+                                'Currently Borrowed' => 'bg-sky-50 text-sky-700',
+                                'Late Return' => 'bg-amber-50 text-amber-700',
+                                'Overdue' => 'bg-red-50 text-red-700',
+                            ];
+                            $statusTone = $statusTones[$record['report_status']] ?? 'bg-slate-100 text-slate-700';
+                        ?>
+                            <tr>
+                                <td class="px-4 py-3">
+                                    <p class="font-semibold text-slate-800"><?= e($record['student_name']) ?></p>
+                                    <p class="text-xs text-slate-500"><?= e($record['student_id']) ?></p>
+                                </td>
+                                <td class="px-4 py-3">
+                                    <p class="font-medium text-blue-900"><?= e($record['book_title']) ?></p>
+                                    <p class="text-xs text-slate-500"><?= e($record['isbn']) ?></p>
+                                </td>
+                                <td class="whitespace-nowrap px-4 py-3 text-slate-600"><?= e(date('M j, Y', strtotime($record['borrow_date']))) ?></td>
+                                <td class="whitespace-nowrap px-4 py-3 text-slate-600"><?= e(date('M j, Y', strtotime($record['due_date']))) ?></td>
+                                <td class="whitespace-nowrap px-4 py-3 text-slate-600"><?= $record['return_date'] !== null ? e(date('M j, Y', strtotime($record['return_date']))) : '—' ?></td>
+                                <td class="px-4 py-3">
+                                    <span class="inline-flex rounded-full px-2 py-1 text-xs font-semibold <?= e($statusTone) ?>"><?= e($record['report_status']) ?></span>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </section>
+<?php else: ?>
 <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
     <?php
     $reportCards = [
@@ -229,5 +354,7 @@ include __DIR__ . '/../includes/header.php';
         </div>
     </section>
 </div>
+
+<?php endif; // End selected report / full report view. ?>
 
 <?php include __DIR__ . '/../includes/footer.php'; ?>
