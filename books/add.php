@@ -6,11 +6,22 @@ $page_title = 'Add Book';
 $active     = 'books';
 
 $errors = [];
+
+$bookTypes = [
+    'General',
+    'Textbook',
+    'Reference Book',
+    'Novel',
+    'Magazine',
+    'Comic'
+];
+
 $fields = [
     'isbn'              => '',
     'title'             => '',
     'author'            => '',
     'category'          => '',
+    'book_type'         => 'General',
     'publisher'         => '',
     'publication_year'  => '',
     'quantity'          => '1',
@@ -43,6 +54,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($fields['category'] === '') {
         $errors['category'] = 'Category is required.';
+    }
+
+    if (!in_array($fields['book_type'], $bookTypes, true)) {
+        $errors['book_type'] = 'Please select a valid book type.';
     }
 
     $quantity = (int)$fields['quantity'];
@@ -81,14 +96,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!$errors) {
         $stmt = $pdo->prepare('
-            INSERT INTO books (isbn, title, author, category, publisher, publication_year, quantity, available_quantity, shelf_location, created_at, updated_at)
-            VALUES (:isbn, :title, :author, :category, :publisher, :year, :quantity, :available, :shelf, NOW(), NOW())
+            INSERT INTO books (isbn, title, author, category, book_type, publisher, publication_year, quantity, available_quantity, shelf_location, created_at, updated_at)
+            VALUES (:isbn, :title, :author, :category, :book_type, :publisher, :year, :quantity, :available, :shelf, NOW(), NOW())
         ');
         $stmt->execute([
             ':isbn'      => $fields['isbn'],
             ':title'     => $fields['title'],
             ':author'    => $fields['author'],
             ':category'  => $fields['category'],
+            ':book_type' => $fields['book_type'],
             ':publisher' => $fields['publisher'] ?: null,
             ':year'      => $fields['publication_year'] !== '' ? (int)$fields['publication_year'] : null,
             ':quantity'  => $quantity,
@@ -148,6 +164,26 @@ include __DIR__ . '/../includes/header.php';
                     <option value="Software Engineering"></option>
                 </datalist>
                 <?= field_error($errors, 'category') ?>
+            </div>
+
+            <div>
+                <label for="book_type" class="mb-1.5 block text-sm font-semibold text-slate-700">
+                    Book Type <span class="text-red-500">*</span>
+                </label>
+
+                <select id="book_type" name="book_type"
+                        class="<?= input_class($errors, 'book_type') ?>">
+
+                    <?php foreach ($bookTypes as $type): ?>
+                        <option value="<?= e($type) ?>"
+                            <?= $fields['book_type'] === $type ? 'selected' : '' ?>>
+                            <?= e($type) ?>
+                        </option>
+                    <?php endforeach; ?>
+
+                </select>
+
+                <?= field_error($errors, 'book_type') ?>
             </div>
 
             <div class="md:col-span-2">

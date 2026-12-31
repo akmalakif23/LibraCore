@@ -1,3 +1,4 @@
+
 <?php
 
 require_once __DIR__ . '/../includes/auth_check.php';
@@ -15,6 +16,16 @@ if (!$book) {
     redirect('books/index.php');
 }
 
+// Available book types
+$bookTypes = [
+    'General',
+    'Textbook',
+    'Reference Book',
+    'Novel',
+    'Magazine',
+    'Comic'
+];
+
 $stmt = $pdo->prepare('SELECT COUNT(*) FROM borrow_records WHERE book_id = :bid AND return_date IS NULL');
 $stmt->execute([':bid' => $id]);
 $activeBorrowed = (int)$stmt->fetchColumn();
@@ -27,6 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'title'            => trim($_POST['title'] ?? ''),
         'author'           => trim($_POST['author'] ?? ''),
         'category'         => trim($_POST['category'] ?? ''),
+        'book_type'        => trim($_POST['book_type'] ?? 'General'),
         'publisher'        => trim($_POST['publisher'] ?? ''),
         'publication_year' => trim($_POST['publication_year'] ?? ''),
         'quantity'         => trim($_POST['quantity'] ?? ''),
@@ -38,6 +50,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $stmt = $pdo->prepare('SELECT COUNT(*) FROM books WHERE isbn = :isbn AND id <> :id');
         $stmt->execute([':isbn' => $fields['isbn'], ':id' => $id]);
+
         if ((int)$stmt->fetchColumn() > 0) {
             $errors['isbn'] = 'A book with this ISBN already exists.';
         }
@@ -55,6 +68,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors['category'] = 'Category is required.';
     }
 
+    if (!in_array($fields['book_type'], $bookTypes, true)) {
+        $errors['book_type'] = 'Please select a valid book type.';
+    }
+
     if ($fields['quantity'] === '' || !ctype_digit($fields['quantity'])) {
         $errors['quantity'] = 'Quantity must be a whole number.';
     } elseif ((int)$fields['quantity'] < 1) {
@@ -66,6 +83,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($fields['publication_year'] !== '') {
         $year = (int)$fields['publication_year'];
+
         if (!ctype_digit($fields['publication_year']) || $year < 1400 || $year > (int)date('Y') + 1) {
             $errors['publication_year'] = 'Enter a valid publication year.';
         }
@@ -80,16 +98,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $stmt = $pdo->prepare('
             UPDATE books
-            SET isbn = :isbn, title = :title, author = :author, category = :category, publisher = :publisher,
-                publication_year = :year, quantity = :quantity, available_quantity = :available,
-                shelf_location = :shelf, updated_at = NOW()
+            SET isbn = :isbn,
+                title = :title,
+                author = :author,
+                category = :category,
+                book_type = :book_type,
+                publisher = :publisher,
+                publication_year = :year,
+                quantity = :quantity,
+                available_quantity = :available,
+                shelf_location = :shelf,
+                updated_at = NOW()
             WHERE id = :id
         ');
+
         $stmt->execute([
             ':isbn'      => $fields['isbn'],
             ':title'     => $fields['title'],
             ':author'    => $fields['author'],
             ':category'  => $fields['category'],
+            ':book_type' => $fields['book_type'],
             ':publisher' => $fields['publisher'] ?: null,
             ':year'      => $fields['publication_year'] !== '' ? (int)$fields['publication_year'] : null,
             ':quantity'  => (int)$fields['quantity'],
@@ -114,8 +142,13 @@ include __DIR__ . '/../includes/header.php';
         <a href="<?= url('books/index.php') ?>" class="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 transition hover:text-blue-800 hover:underline">
             <?= icon('back', 'h-4 w-4') ?> Back to Books
         </a>
+
         <h2 class="mt-2 text-xl font-extrabold text-blue-950 sm:text-2xl">Edit Book</h2>
-        <p class="mt-1 text-sm text-slate-500">Update catalogue details for <span class="font-semibold text-blue-800"><?= e($book['title']) ?></span>.</p>
+
+        <p class="mt-1 text-sm text-slate-500">
+            Update catalogue details for
+            <span class="font-semibold text-blue-800"><?= e($book['title']) ?></span>.
+        </p>
     </div>
 
     <?php if ($errors): ?>
@@ -143,14 +176,18 @@ include __DIR__ . '/../includes/header.php';
         <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
 
             <div>
-                <label for="isbn" class="mb-1.5 block text-sm font-semibold text-slate-700">ISBN / Book ID <span class="text-red-500">*</span></label>
+                <label for="isbn" class="mb-1.5 block text-sm font-semibold text-slate-700">
+                    ISBN / Book ID <span class="text-red-500">*</span>
+                </label>
                 <input type="text" id="isbn" name="isbn" value="<?= old_value('isbn', $book['isbn']) ?>"
                        class="<?= input_class($errors, 'isbn') ?>">
                 <?= field_error($errors, 'isbn') ?>
             </div>
 
             <div>
-                <label for="category" class="mb-1.5 block text-sm font-semibold text-slate-700">Category <span class="text-red-500">*</span></label>
+                <label for="category" class="mb-1.5 block text-sm font-semibold text-slate-700">
+                    Category <span class="text-red-500">*</span>
+                </label>
                 <input type="text" id="category" name="category" list="book-categories" value="<?= old_value('category', $book['category']) ?>"
                        class="<?= input_class($errors, 'category') ?>">
                 <datalist id="book-categories">
@@ -166,61 +203,103 @@ include __DIR__ . '/../includes/header.php';
                 <?= field_error($errors, 'category') ?>
             </div>
 
+            <!-- NEW: Book Type -->
+            <div>
+                <label for="book_type" class="mb-1.5 block text-sm font-semibold text-slate-700">
+                    Book Type <span class="text-red-500">*</span>
+                </label>
+
+                <select id="book_type" name="book_type"
+                        class="<?= input_class($errors, 'book_type') ?>">
+                    <?php foreach ($bookTypes as $type): ?>
+                        <option value="<?= e($type) ?>"
+                            <?= old_value('book_type', $book['book_type'] ?? 'General') === $type ? 'selected' : '' ?>>
+                            <?= e($type) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+
+                <?= field_error($errors, 'book_type') ?>
+            </div>
+
             <div class="md:col-span-2">
-                <label for="title" class="mb-1.5 block text-sm font-semibold text-slate-700">Book Title <span class="text-red-500">*</span></label>
+                <label for="title" class="mb-1.5 block text-sm font-semibold text-slate-700">
+                    Book Title <span class="text-red-500">*</span>
+                </label>
                 <input type="text" id="title" name="title" value="<?= old_value('title', $book['title']) ?>"
                        class="<?= input_class($errors, 'title') ?>">
                 <?= field_error($errors, 'title') ?>
             </div>
 
             <div>
-                <label for="author" class="mb-1.5 block text-sm font-semibold text-slate-700">Author <span class="text-red-500">*</span></label>
+                <label for="author" class="mb-1.5 block text-sm font-semibold text-slate-700">
+                    Author <span class="text-red-500">*</span>
+                </label>
                 <input type="text" id="author" name="author" value="<?= old_value('author', $book['author']) ?>"
                        class="<?= input_class($errors, 'author') ?>">
                 <?= field_error($errors, 'author') ?>
             </div>
 
             <div>
-                <label for="publisher" class="mb-1.5 block text-sm font-semibold text-slate-700">Publisher</label>
+                <label for="publisher" class="mb-1.5 block text-sm font-semibold text-slate-700">
+                    Publisher
+                </label>
                 <input type="text" id="publisher" name="publisher" value="<?= old_value('publisher', $book['publisher']) ?>"
                        class="<?= input_class($errors, 'publisher') ?>">
                 <?= field_error($errors, 'publisher') ?>
             </div>
 
             <div>
-                <label for="publication_year" class="mb-1.5 block text-sm font-semibold text-slate-700">Publication Year</label>
-                <input type="number" id="publication_year" name="publication_year" min="1400" max="<?= (int)date('Y') + 1 ?>" value="<?= old_value('publication_year', $book['publication_year']) ?>"
+                <label for="publication_year" class="mb-1.5 block text-sm font-semibold text-slate-700">
+                    Publication Year
+                </label>
+                <input type="number" id="publication_year" name="publication_year" min="1400"
+                       max="<?= (int)date('Y') + 1 ?>"
+                       value="<?= old_value('publication_year', $book['publication_year']) ?>"
                        class="<?= input_class($errors, 'publication_year') ?>">
                 <?= field_error($errors, 'publication_year') ?>
             </div>
 
             <div>
-                <label for="quantity" class="mb-1.5 block text-sm font-semibold text-slate-700">Total Quantity <span class="text-red-500">*</span></label>
-                <input type="number" id="quantity" name="quantity" min="<?= max(1, $activeBorrowed) ?>" value="<?= old_value('quantity', $book['quantity']) ?>"
+                <label for="quantity" class="mb-1.5 block text-sm font-semibold text-slate-700">
+                    Total Quantity <span class="text-red-500">*</span>
+                </label>
+                <input type="number" id="quantity" name="quantity" min="<?= max(1, $activeBorrowed) ?>"
+                       value="<?= old_value('quantity', $book['quantity']) ?>"
                        class="<?= input_class($errors, 'quantity') ?>">
                 <?= field_error($errors, 'quantity') ?>
-                <p class="mt-1.5 text-xs text-slate-400">Current available: <?= (int)$book['available_quantity'] ?> of <?= (int)$book['quantity'] ?></p>
+                <p class="mt-1.5 text-xs text-slate-400">
+                    Current available: <?= (int)$book['available_quantity'] ?> of <?= (int)$book['quantity'] ?>
+                </p>
             </div>
 
             <div>
-                <label for="shelf_location" class="mb-1.5 block text-sm font-semibold text-slate-700">Shelf Location <span class="text-red-500">*</span></label>
+                <label for="shelf_location" class="mb-1.5 block text-sm font-semibold text-slate-700">
+                    Shelf Location <span class="text-red-500">*</span>
+                </label>
                 <input type="text" id="shelf_location" name="shelf_location" value="<?= old_value('shelf_location', $book['shelf_location']) ?>"
                        class="<?= input_class($errors, 'shelf_location') ?>">
                 <?= field_error($errors, 'shelf_location') ?>
             </div>
+
         </div>
 
-        <p class="mt-4 text-xs text-slate-400">Fields marked with <span class="font-bold text-red-500">*</span> are required.</p>
+        <p class="mt-4 text-xs text-slate-400">
+            Fields marked with <span class="font-bold text-red-500">*</span> are required.
+        </p>
 
         <div class="mt-7 flex flex-col-reverse gap-3 border-t border-slate-100 pt-6 sm:flex-row sm:justify-end">
+
             <a href="<?= url('books/view.php?id=' . $id) ?>"
                class="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-600 shadow-sm transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
                 Cancel
             </a>
+
             <button type="submit"
                     class="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 active:scale-[.99]">
                 <?= icon('check', 'h-4 w-4') ?> Save Changes
             </button>
+
         </div>
     </form>
 </div>
